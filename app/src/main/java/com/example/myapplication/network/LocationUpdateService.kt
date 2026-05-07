@@ -1,0 +1,137 @@
+package com.example.myapplication.network
+
+import android.Manifest
+import android.app.*
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.location.Location
+import android.os.Build
+import android.os.IBinder
+import android.os.Looper
+import android.util.Log
+import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationCompat
+import com.example.myapplication.MainActivity
+import com.example.myapplication.R
+import com.example.myapplication.models.ApiResponse
+import com.example.myapplication.utils.SessionManager
+import com.google.android.gms.location.*
+import retrofit2.Call
+import retrofit2.Callback
+import retrofit2.Response
+
+class LocationUpdateService : Service() {
+
+    private lateinit var fusedLocationClient: FusedLocationProviderClient
+    private lateinit var locationCallback: LocationCallback
+    private lateinit var sessionManager: SessionManager
+
+    private val NOTIFICATION_ID = 12345
+    private val CHANNEL_ID = "location_service_channel"
+
+    override fun onCreate() {
+        super.onCreate()
+        sessionManager = SessionManager(this)
+        fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
+
+        locationCallback = object : LocationCallback() {
+            override fun onLocationResult(locationResult: LocationResult) {
+                locationResult.lastLocation?.let { location ->
+                    sendLocationToServer(location)
+                }
+            }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        createNotificationChannel()
+        val notification = createNotification()
+        startForeground(NOTIFICATION_ID, notification)
+
+        startLocationUpdates()
+
+        return START_STICKY
+    }
+
+    private fun startLocationUpdates() {
+        // Driver's phone gets GPS location every 3–5 seconds
+        val locationRequest = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 3000)
+            .setWaitForAccurateLocation(false)
+            .setMinUpdateIntervalMillis(3000)
+            .setMaxUpdateDelayMillis(5000)
+            .build()
+
+        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            stopSelf()
+            return
+        }
+        
+        fusedLocationClient.requestLocationUpdates(
+            locationRequest,
+            locationCallback,
+            Looper.getMainLooper()
+        )
+    }
+
+    private fun sendLocationToServer(location: Location) {
+        val user = sessionManager.getUser() ?: return
+        val truckId = user.preferredTruck ?: "GT-001"
+        val isFull = false // This would come from a shared state/UI toggle in the driver app
+
+        RetrofitClient.instance.updateLocation(
+            user.userId,
+            location.latitude,
+            location.longitude,
+            truckId,
+            location.speed.toDouble(),
+            isFull
+        ).enqueue(object : Callback<ApiResponse> {
+            override fun onResponse(call: Call<ApiResponse>, response: Response<ApiResponse>) {
+                if (response.isSuccessful) {
+                    Log.d("LocationService", "Location updated: ${location.latitude}, ${location.longitude}")
+                }
+            }
+
+            override fun onFailure(call: Call<ApiResponse>, t: Throwable) {
+                Log.e("LocationService", "Error updating location: ${t.message}")
+            }
+        })
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val serviceChannel = NotificationChannel(
+                CHANNEL_ID,
+                "Location Tracking Service",
+                NotificationManager.IMPORTANCE_LOW
+            )
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(serviceChannel)
+        }
+    }
+
+    private fun createNotification(): Notification {
+        val notificationIntent = Intent(this, MainActivity::class.java)
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            0, notificationIntent,
+            PendingIntent.FLAG_IMMUTABLE
+        )
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("Garbage Tracker")
+            .setContentText("Transmitting GPS location...")
+            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setColor(0xFF2196F3.toInt()) // Light Blue theme
+            .setContentIntent(pendingIntent)
+            .build()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        super.onDestroy()
+        fusedLocationClient.removeLocationUpdates(locationCallback)
+    }
+}

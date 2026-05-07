@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    app:cardCornerRadius="28dp"
+    app:cardElevation="0dp"
+    app:strokeWidth="0dp"
+    app:cardBackgroundColor="@android:color/white">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <!-- Header -->
+        <RelativeLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="24dp">
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/dialog_icon_container"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                app:cardCornerRadius="18dp"
+                app:cardElevation="0dp"
+                app:cardBackgroundColor="#E0F2F1"
+                app:strokeWidth="0dp">
+                <ImageView
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:padding="14dp"
+                    android:src="@drawable/ic_truck"
+                    app:tint="#009688" />
+            </com.google.android.material.card.MaterialCardView>
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_toEndOf="@id/dialog_icon_container"
+                android:layout_marginStart="16dp"
+                android:layout_centerVertical="true"
+                android:orientation="vertical">
+                <TextView
+                    android:id="@+id/dialog_truck_id"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="GT-001"
+                    android:textStyle="bold"
+                    android:textColor="#1A1A1A"
+                    android:textSize="20sp" />
+                <TextView
+                    android:id="@+id/dialog_plate_number"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="ABC 1234"
+                    android:textSize="14sp"
+                    android:textColor="#757575" />
+            </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/btn_close"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_alignParentEnd="true"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@android:drawable/ic_menu_close_clear_cancel"
+                app:tint="#BDBDBD" />
+        </RelativeLayout>
+
+        <!-- Details Grid -->
+        <GridLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:columnCount="2"
+            android:rowCount="3"
+            android:useDefaultMargins="true">
+
+            <!-- Location -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_columnWeight="1"
+                android:layout_marginBottom="16dp"
+                android:orientation="vertical">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Current Location" android:textSize="12sp" android:textColor="#757575" />
+                <TextView android:id="@+id/dialog_location" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Purok 2" android:textStyle="bold" android:textColor="#1A1A1A" android:textSize="15sp" />
+            </LinearLayout>
+
+            <!-- Speed -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_columnWeight="1"
+                android:layout_marginBottom="16dp"
+                android:orientation="vertical">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Current Speed" android:textSize="12sp" android:textColor="#757575" />
+                <TextView android:id="@+id/dialog_speed" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="15 km/h" android:textStyle="bold" android:textColor="#1A1A1A" android:textSize="15sp" />
+            </LinearLayout>
+
+            <!-- Driver -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_columnWeight="1"
+                android:layout_marginBottom="16dp"
+                android:orientation="vertical">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Assigned Driver" android:textSize="12sp" android:textColor="#757575" />
+                <TextView android:id="@+id/dialog_driver" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Pedro Santos" android:textStyle="bold" android:textColor="#1A1A1A" android:textSize="15sp" />
+            </LinearLayout>
+
+            <!-- Status -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_columnWeight="1"
+                android:layout_marginBottom="16dp"
+                android:orientation="vertical">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Current Status" android:textSize="12sp" android:textColor="#757575" />
+                <TextView android:id="@+id/dialog_status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="ACTIVE" android:textStyle="bold" android:textColor="#4CAF50" android:textSize="15sp" />
+            </LinearLayout>
+
+            <!-- Last Update -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_columnWeight="1"
+                android:orientation="vertical">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Last Updated" android:textSize="12sp" android:textColor="#757575" />
+                <TextView android:id="@+id/dialog_updated" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="3:33:44 PM" android:textStyle="bold" android:textColor="#1A1A1A" android:textSize="15sp" />
+            </LinearLayout>
+
+            <!-- ETA -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_columnWeight="1"
+                android:orientation="vertical">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Est. Arrival" android:textSize="12sp" android:textColor="#757575" />
+                <TextView android:id="@+id/dialog_eta" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="~15 mins" android:textStyle="bold" android:textColor="#1976D2" android:textSize="15sp" />
+            </LinearLayout>
+        </GridLayout>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_track_on_map"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginTop="32dp"
+            android:text="Track on Map"
+            android:textAllCaps="false"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            app:cornerRadius="16dp"
+            app:icon="@drawable/ic_location"
+            app:iconGravity="textStart"
+            app:backgroundTint="#00BFA5" />
+
+    </LinearLayout>
+</com.google.android.material.card.MaterialCardView>
