@@ -24,7 +24,7 @@
         <!-- Ito ang tamang setup para sa Mapbox Token -->
         <meta-data
             android:name="com.mapbox.AccessToken"
-            android:value="pk.eyJ1IjoicHJpbmNlNjcwMyIsImEiOiJjbW9zeHB2ODIwNDFnMnRwdWxsam9sYWJmIn0.8DQhyf9Z9-yP8lCuP2WS3g    " />
+            android:value="pk.eyJ1IjoicHJpbmNlNjcwMyIsImEiOiJjbW9zeHB2ODIwNDFnMnRwdWxsam9sYWJmIn0.8DQhyf9Z9-yP8lCuP2WS3g" />
 
         <activity
             android:name=".SplashActivity"
@@ -52,6 +52,13 @@
         <activity android:name=".ResidentComplaintsActivity" android:exported="false" />
         <activity android:name=".ResidentSettingsActivity" android:exported="false" />
         <activity android:name=".ForgotPasswordActivity" android:exported="false" />
+
+        <service
+            android:name=".network.LocationUpdateService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
     </application>
 
 </manifest>

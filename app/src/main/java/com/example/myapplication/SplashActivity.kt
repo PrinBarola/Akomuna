@@ -10,6 +10,9 @@ import android.view.View
 import android.view.animation.LinearInterpolator
 import android.widget.ImageView
 import android.widget.Toast
+import android.location.LocationManager
+import android.provider.Settings
+import android.content.Context
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -147,6 +150,22 @@ class SplashActivity : AppCompatActivity() {
     }
 
     private fun navigateToDashboard(role: String?) {
+        // GPS CHECK - DO NOT REMOVE
+        val locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        val isGpsEnabled = locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)
+
+        if (!isGpsEnabled) {
+            Toast.makeText(this, "Please enable Location/GPS to use the app features", Toast.LENGTH_LONG).show()
+            val intent = Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+            startActivity(intent)
+            
+            // If GPS is off, we must send them to MainActivity so they can try again once enabled
+            val loginIntent = Intent(this, MainActivity::class.java)
+            startActivity(loginIntent)
+            finish()
+            return
+        }
+
         val intent = when (role?.lowercase()) {
             "admin" -> Intent(this, AdminDashboardActivity::class.java)
             "resident" -> Intent(this, ResidentDashboardActivity::class.java)

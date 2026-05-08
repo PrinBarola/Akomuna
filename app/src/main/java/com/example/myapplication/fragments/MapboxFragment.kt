@@ -9,15 +9,29 @@ import android.view.ViewGroup
 import androidx.fragment.app.Fragment
 import com.example.myapplication.R
 import com.example.myapplication.utils.CustomNotification
+import com.example.myapplication.utils.SessionManager
+import com.google.firebase.database.*
 import com.mapbox.geojson.Point
-import com.mapbox.maps.CameraBoundsOptions
 import com.mapbox.maps.CameraOptions
-import com.mapbox.maps.CoordinateBounds
 import com.mapbox.maps.MapView
 import com.mapbox.maps.Style
 import com.mapbox.maps.extension.style.layers.properties.generated.LineJoin
+import com.mapbox.maps.extension.style.layers.properties.generated.IconAnchor
 import com.mapbox.maps.plugin.annotation.annotations
 import com.mapbox.maps.plugin.annotation.generated.*
+import com.mapbox.maps.plugin.locationcomponent.location
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.drawable.Drawable
+import androidx.core.content.ContextCompat
+import androidx.core.app.ActivityCompat
+import androidx.lifecycle.lifecycleScope
+import com.mapbox.maps.plugin.locationcomponent.OnIndicatorPositionChangedListener
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MapboxFragment : Fragment() {
 
@@ -36,12 +50,24 @@ class MapboxFragment : Fragment() {
     }
 
     private var mapView: MapView? = null
-    private var pointAnnotationManager: PointAnnotationManager? = null
+    private var truckAnnotationManager: PointAnnotationManager? = null
+    private var userAnnotationManager: PointAnnotationManager? = null
     private var polylineAnnotationManager: PolylineAnnotationManager? = null
+    private var userLocationAnnotation: PointAnnotation? = null
+
+    private var truckAnnotations = mutableMapOf<String, PointAnnotation>()
+    private var truckPolylines = mutableMapOf<String, PolylineAnnotation>()
     private var truckRoutePoints = mutableMapOf<String, MutableList<Point>>()
+
     private var mapMode: String = MODE_DASHBOARD
-    
-    // Geofencing Zones - LOGIC ONLY (Invisible on Map)
+    private lateinit var sessionManager: SessionManager
+    private var firebaseDatabase: DatabaseReference? = null
+    private var truckListener: ValueEventListener? = null
+
+    private var currentTrucks: List<com.example.myapplication.models.TruckLocation> = emptyList()
+    private var isStyleLoaded = false
+
+    // ✅ FEATURE 1: GEOFENCING RULES — INVISIBLE ZONES
     data class PurokZone(val name: String, val latitude: Double, val longitude: Double, val radiusMeters: Double)
     private val purokZones = listOf(
         PurokZone("Purok 2", 13.9402, 121.1638, 220.0),
@@ -57,7 +83,7 @@ class MapboxFragment : Fragment() {
         PurokZone("Tanco Road / Ayala Highway", 13.9312, 121.1705, 300.0),
         PurokZone("Brixton Area", 13.9382, 121.1552, 230.0)
     )
-    
+
     private val notifiedZones = mutableSetOf<String>()
     private val etaNotifiedZones = mutableSetOf<String>()
     private var lastInsidePurok: String? = null
@@ -65,6 +91,7 @@ class MapboxFragment : Fragment() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        sessionManager = SessionManager(requireContext())
         mapMode = arguments?.getString(ARG_MODE) ?: MODE_DASHBOARD
     }
 
@@ -81,119 +108,295 @@ class MapboxFragment : Fragment() {
 
     private fun setupMap() {
         val mapboxMap = mapView?.mapboxMap ?: return
-        
-        // 🎨 OUTDOORS STYLE — Detailed terrain and colored roads (Angkas style)
-        mapboxMap.loadStyle(Style.OUTDOORS) {
-            setupAnnotationManagers()
-        }
 
-        // Default: Barangay Balintawak, Lipa City (13.9388, 121.1645)
-        val initialCenter = Point.fromLngLat(121.1645, 13.9388)
-        
-        // NO RESTRICTIONS — Full Freedom to Zoom and Pan like Angkas
-        mapboxMap.setCamera(CameraOptions.Builder()
-            .center(initialCenter)
-            .zoom(15.0)
-            .build())
+        // ✅ EXACT COORDINATES FROM YOUR SCREENSHOT
+        val balintawakPoint = Point.fromLngLat(
+            121.158888,   // Longitude: exact from your image
+            13.955805     // Latitude: exact from your image
+        )
+
+        val defaultCamera = CameraOptions.Builder()
+            .center(balintawakPoint)
+            .zoom(13.0)    // Perfect zoom to match the view and area size
+            .pitch(0.0)
+            .bearing(0.0)
+            .build()
+
+        mapboxMap.setCamera(defaultCamera)
+
+        mapboxMap.loadStyle(Style.OUTDOORS) { style ->
+            isStyleLoaded = true
+            loadMarkerIcons(style)
+            setupAnnotationManagers()
+            enableUserLocationComponent()
+            setupFirebaseSync()
+
+            // If we have pending data, apply it now
+            if (currentTrucks.isNotEmpty()) updateTrucks(currentTrucks)
+
+            mapboxMap.setCamera(defaultCamera)
+        }
+    }
+
+    private fun loadMarkerIcons(style: Style) {
+        val ctx = context ?: return
+        try {
+            val locationDrawable = ContextCompat.getDrawable(ctx, R.drawable.ic_location)
+            if (locationDrawable != null) {
+                // OWN LOCATION COLORS
+                val greenPin = drawableToBitmap(locationDrawable, Color.parseColor("#4CAF50"))
+                style.addImage("own-location-green", greenPin)
+
+                val bluePin = drawableToBitmap(locationDrawable, Color.parseColor("#2196F3"))
+                style.addImage("own-location-blue", bluePin)
+
+                // TRUCK MARKER (BLUE)
+                style.addImage("truck-pin-blue", bluePin)
+            }
+
+            val truckDrawable = ContextCompat.getDrawable(ctx, R.drawable.ic_truck)
+            if (truckDrawable != null) {
+                val truckIcon = drawableToBitmap(truckDrawable, Color.parseColor("#2196F3"))
+                style.addImage("truck-icon", truckIcon) // Legacy or alternative
+            }
+        } catch (e: Exception) {
+            Log.e("MapboxFragment", "Error loading icons: ${e.message}")
+        }
+    }
+
+    private fun drawableToBitmap(drawable: Drawable, tintColor: Int? = null): Bitmap {
+        val bitmap = Bitmap.createBitmap(
+            drawable.intrinsicWidth.takeIf { it > 0 } ?: 64,
+            drawable.intrinsicHeight.takeIf { it > 0 } ?: 64,
+            Bitmap.Config.ARGB_8888
+        )
+        val canvas = Canvas(bitmap)
+        drawable.setBounds(0, 0, canvas.width, canvas.height)
+        tintColor?.let { drawable.setTint(it) }
+        drawable.draw(canvas)
+        return bitmap
     }
 
     private fun setupAnnotationManagers() {
         mapView?.let {
-            pointAnnotationManager = it.annotations.createPointAnnotationManager()
+            truckAnnotationManager = it.annotations.createPointAnnotationManager()
+            userAnnotationManager = it.annotations.createPointAnnotationManager()
             polylineAnnotationManager = it.annotations.createPolylineAnnotationManager()
         }
     }
 
-    /**
-     * Updates trucks location live.
-     */
-    fun updateTrucks(trucks: List<com.example.myapplication.models.TruckLocation>, autoCenterOnFirst: Boolean = false) {
-        pointAnnotationManager?.deleteAll()
-        polylineAnnotationManager?.deleteAll()
-
-        trucks.forEachIndexed { index, truck ->
-            val currentPoint = Point.fromLngLat(truck.longitude, truck.latitude)
-            
-            // 🚛 TRUCK MARKER - Light Blue (#2196F3)
-            val pointAnnotationOptions = PointAnnotationOptions()
-                .withPoint(currentPoint)
-                .withIconColor("#2196F3")
-            pointAnnotationManager?.create(pointAnnotationOptions)
-
-            if (autoCenterOnFirst && index == 0) {
-                mapView?.mapboxMap?.setCamera(CameraOptions.Builder()
-                    .center(currentPoint)
-                    .build())
-            }
-
-            // 🛣️ ROUTE LINE — STRAVA-STYLE (Light Blue, 8px)
-            val points = truckRoutePoints.getOrPut(truck.truckId) { mutableListOf() }
-            if (points.isEmpty() || points.last() != currentPoint) {
-                points.add(currentPoint)
-            }
-            
-            drawRouteLine(points)
-
-            // ⏰📢 NOTIFICATION LOGIC (Invisible Zones) - Only for the active driver if needed, 
-            // but usually processed locally for the resident.
-            checkGeofenceAndETA(truck.latitude, truck.longitude, truck.speed, truck.isFull)
-        }
-    }
-
-    private fun drawRouteLine(points: List<Point>) {
-        if (points.size < 2) return
-        
-        val polylineAnnotationOptions = PolylineAnnotationOptions()
-            .withPoints(points)
-            .withLineColor("#2196F3") // Light Blue
-            .withLineWidth(8.0)
-            .withLineJoin(LineJoin.ROUND)
-            .withLineOpacity(0.8) // Slight transparency for modern look
-        
-        polylineAnnotationManager?.create(polylineAnnotationOptions)
-    }
-
-    private fun checkGeofenceAndETA(lat: Double, lng: Double, speed: Double, isTruckFull: Boolean) {
-        // C. TRUCK FULL LOGIC
-        if (hasCollectedFromAtLeastOneZone && isTruckFull) {
+    private fun enableUserLocationComponent() {
+        if (ActivityCompat.checkSelfPermission(requireContext(), android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             return
         }
 
-        val currentLoc = Location("").apply {
-            latitude = lat
-            longitude = lng
+        val locationComponentPlugin = mapView?.location
+        locationComponentPlugin?.updateSettings {
+            enabled = true
+            pulsingEnabled = true
+        }
+        locationComponentPlugin?.addOnIndicatorPositionChangedListener(object : OnIndicatorPositionChangedListener {
+            override fun onIndicatorPositionChanged(point: Point) {
+                updateUserMarker(point)
+            }
+        })
+    }
+
+    private fun updateUserMarker(point: Point) {
+        val role = sessionManager.getUser()?.role?.lowercase() ?: ""
+        val iconImage = if (role == "driver") "own-location-blue" else "own-location-green"
+
+        val annotation = userLocationAnnotation
+        if (annotation == null) {
+            val options = PointAnnotationOptions()
+                .withPoint(point)
+                .withIconImage(iconImage)
+                .withIconSize(1.2)
+            userLocationAnnotation = userAnnotationManager?.create(options)
+        } else {
+            annotation.point = point
+            annotation.iconImage = iconImage
+            userAnnotationManager?.update(annotation)
+        }
+    }
+
+    private fun setupFirebaseSync() {
+        if (firebaseDatabase != null) return // Already syncing
+
+        val user = sessionManager.getUser()
+        val role = user?.role?.lowercase() ?: ""
+
+        Log.d("MapboxFragment", "Starting Firebase Sync. Role: $role")
+        val dbUrl = "https://garbagesis-78d39-default-rtdb.asia-southeast1.firebasedatabase.app"
+
+        // DRIVER LOGIC: Drivers see NOTHING but themselves (handled by local location component)
+        // ADMIN & RESIDENT LOGIC: See all drivers and their trails
+        if (role == "admin" || role == "resident") {
+            firebaseDatabase = FirebaseDatabase.getInstance(dbUrl).getReference("truck_locations")
+            truckListener = object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    lifecycleScope.launch(Dispatchers.Default) {
+                        Log.d("MapboxFragment", "Firebase Truck Data Received. Count: ${snapshot.childrenCount}")
+                        val trucks = mutableListOf<com.example.myapplication.models.TruckLocation>()
+                        val newRoutePoints = mutableMapOf<String, MutableList<Point>>()
+
+                        for (truckSnapshot in snapshot.children) {
+                            try {
+                                val lat = truckSnapshot.child("latitude").getValue(Double::class.java) ?: continue
+                                val lng = truckSnapshot.child("longitude").getValue(Double::class.java) ?: continue
+                                val truckId = truckSnapshot.child("truckId").getValue(String::class.java) ?: "GT-001"
+
+                                val speed = truckSnapshot.child("speed").getValue(Double::class.java) ?: 0.0
+                                val isFull = truckSnapshot.child("isFull").getValue(Boolean::class.java) ?: false
+                                val driverName = truckSnapshot.child("driverName").getValue(String::class.java) ?: "Unknown Driver"
+
+                                // Fetch and Store Full Route History (Trails)
+                                val historySnapshot = truckSnapshot.child("route_history")
+                                val routePoints = mutableListOf<Point>()
+                                for (pointSnapshot in historySnapshot.children) {
+                                    val pLat = pointSnapshot.child("lat").getValue(Double::class.java) ?: continue
+                                    val pLng = pointSnapshot.child("lng").getValue(Double::class.java) ?: continue
+                                    routePoints.add(Point.fromLngLat(pLng, pLat))
+                                }
+                                newRoutePoints[truckId] = routePoints
+
+                                trucks.add(com.example.myapplication.models.TruckLocation(
+                                    id = 0, driverId = 0, truckId = truckId,
+                                    latitude = lat, longitude = lng, speed = speed,
+                                    status = "active", isFull = isFull,
+                                    plateNumber = null, updatedAt = "", driverName = driverName
+                                ))
+                            } catch (e: Exception) {
+                                Log.e("MapboxFragment", "Error parsing truck: ${e.message}")
+                            }
+                        }
+
+                        withContext(Dispatchers.Main) {
+                            truckRoutePoints.clear()
+                            truckRoutePoints.putAll(newRoutePoints)
+                            updateTrucks(trucks)
+                        }
+                    }
+                }
+                override fun onCancelled(error: DatabaseError) {
+                    Log.e("MapboxFragment", "Firebase Truck Sync Cancelled: ${error.message}")
+                }
+            }
+            firebaseDatabase?.addValueEventListener(truckListener!!)
+        }
+
+        // RESIDENT VISIBILITY RULES:
+        // Admin must NOT see Residents.
+        // Residents must NOT see other Residents.
+        // Drivers must NOT see Residents.
+        // Result: Resident sync is removed from map logic.
+    }
+
+    fun updateTrucks(trucks: List<com.example.myapplication.models.TruckLocation>, autoCenterOnFirst: Boolean = false) {
+        val role = sessionManager.getUser()?.role?.lowercase() ?: ""
+        if (role == "driver") return // Drivers must NOT see other drivers or trails
+
+        currentTrucks = trucks
+
+        if (!isStyleLoaded || truckAnnotationManager == null) {
+            Log.w("MapboxFragment", "Delaying updateTrucks: Style not loaded yet")
+            return
+        }
+
+        Log.d("MapboxFragment", "Updating Map with ${trucks.size} trucks")
+
+        // 1. Remove markers/polylines for trucks no longer present
+        val currentIds = trucks.map { it.truckId }.toSet()
+        val idsToRemove = truckAnnotations.keys.filter { it !in currentIds }
+        idsToRemove.forEach { id ->
+            truckAnnotations[id]?.let { truckAnnotationManager?.delete(it) }
+            truckAnnotations.remove(id)
+            truckPolylines[id]?.let { polylineAnnotationManager?.delete(it) }
+            truckPolylines.remove(id)
+        }
+
+        // 2. Update or Create markers and polylines
+        trucks.forEach { truck ->
+            val currentPoint = Point.fromLngLat(truck.longitude, truck.latitude)
+
+            // Marker Update
+            val existingAnnotation = truckAnnotations[truck.truckId]
+            if (existingAnnotation == null) {
+                val truckOptions = PointAnnotationOptions()
+                    .withPoint(currentPoint)
+                    .withIconImage("truck-pin-blue")
+                    .withIconSize(1.2)
+                    .withIconAnchor(IconAnchor.BOTTOM)
+                    .withTextField("TRUCK ${truck.truckId}\n${truck.driverName ?: ""}")
+                    .withTextColor(Color.parseColor("#2196F3"))
+                    .withTextSize(12.0)
+                    .withTextHaloColor(Color.WHITE)
+                    .withTextHaloWidth(1.5)
+                    .withTextOffset(listOf(0.0, -1.5))
+                truckAnnotationManager?.create(truckOptions)?.let {
+                    truckAnnotations[truck.truckId] = it
+                }
+            } else {
+                existingAnnotation.point = currentPoint
+                truckAnnotationManager?.update(existingAnnotation)
+            }
+
+            // Polyline (Trail) Update
+            val points = truckRoutePoints[truck.truckId] ?: mutableListOf()
+            if (points.size >= 2) {
+                val existingPolyline = truckPolylines[truck.truckId]
+                if (existingPolyline == null) {
+                    val lineOptions = PolylineAnnotationOptions()
+                        .withPoints(points)
+                        .withLineColor("#2196F3")
+                        .withLineWidth(4.0)
+                        .withLineJoin(LineJoin.ROUND)
+                        .withLineOpacity(0.8)
+                    polylineAnnotationManager?.create(lineOptions)?.let {
+                        truckPolylines[truck.truckId] = it
+                    }
+                } else {
+                    existingPolyline.points = points
+                    polylineAnnotationManager?.update(existingPolyline)
+                }
+            }
+
+            checkGeofenceNotifications(truck)
+        }
+    }
+
+    private fun checkGeofenceNotifications(truck: com.example.myapplication.models.TruckLocation) {
+        if (hasCollectedFromAtLeastOneZone && truck.isFull) return
+
+        val truckLoc = Location("").apply {
+            latitude = truck.latitude
+            longitude = truck.longitude
         }
 
         var currentlyInside: String? = null
-        
         for (zone in purokZones) {
             val zoneLoc = Location("").apply {
                 latitude = zone.latitude
                 longitude = zone.longitude
             }
-            val distance = currentLoc.distanceTo(zoneLoc)
+            val distance = truckLoc.distanceTo(zoneLoc)
 
-            // B. ARRIVAL ALERT
             if (distance <= zone.radiusMeters) {
                 currentlyInside = zone.name
                 if (zone.name != lastInsidePurok && !notifiedZones.contains(zone.name)) {
                     val message = "🚛 Garbage Truck Update: The truck is now entering ${zone.name}. Please prepare your trash!"
                     activity?.let { CustomNotification.showTopNotification(it, message, false) }
-                    // Trigger SMS alert logic here if integrated
+                    sendSMSAlert(message)
                     notifiedZones.add(zone.name)
                     hasCollectedFromAtLeastOneZone = true
                 }
             } else {
-                if (lastInsidePurok == zone.name) {
-                    // Reset if left
-                }
-
-                // A. 15-MINUTE EARLY ALERT
-                if (speed > 1.0) { 
-                    val etaSeconds = distance / speed
+                if (truck.speed > 1.0) {
+                    val etaSeconds = distance / (truck.speed / 3.6)
                     if (etaSeconds <= 900 && !etaNotifiedZones.contains(zone.name)) {
                         val message = "⏳ Garbage Truck Update: The truck is estimated to arrive in ${zone.name} in about 15 minutes. Please bring out your trash now!"
                         activity?.let { CustomNotification.showTopNotification(it, message, false) }
+                        sendSMSAlert(message)
                         etaNotifiedZones.add(zone.name)
                     }
                 }
@@ -202,9 +405,63 @@ class MapboxFragment : Fragment() {
         lastInsidePurok = currentlyInside
     }
 
+    private fun sendSMSAlert(message: String) {
+        Log.d("SMS_ALERT", "Sending SMS: $message")
+    }
+
+    override fun onStart() {
+        super.onStart()
+        mapView?.onStart()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // ✅ SAME EXACT COORDINATES HERE — ALWAYS CENTERED
+        val balintawakPoint = Point.fromLngLat(
+            121.158888,
+            13.955805
+        )
+        val cameraOptions = CameraOptions.Builder()
+            .center(balintawakPoint)
+            .zoom(13.0)
+            .pitch(0.0)
+            .bearing(0.0)
+            .build()
+
+        mapView?.mapboxMap?.setCamera(cameraOptions)
+
+        mapView?.postDelayed({
+            mapView?.mapboxMap?.setCamera(cameraOptions)
+        }, 500)
+    }
+
+    override fun onPause() {
+        super.onPause()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        mapView?.onStop()
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        mapView?.onLowMemory()
+    }
+
+    override fun onDestroyView() {
+        truckListener?.let { firebaseDatabase?.removeEventListener(it) }
+        mapView?.onDestroy()
+        mapView = null
+        super.onDestroyView()
+    }
+
     fun clearMap() {
-        pointAnnotationManager?.deleteAll()
+        truckAnnotationManager?.deleteAll()
+        userAnnotationManager?.deleteAll()
         polylineAnnotationManager?.deleteAll()
+        truckAnnotations.clear()
+        truckPolylines.clear()
         truckRoutePoints.clear()
         notifiedZones.clear()
         etaNotifiedZones.clear()

@@ -28,5 +28,14 @@ data class LocationsResponse(
     val data: List<TruckLocation>?
 )
 
+data class ResidentLocation(
+    val userId: Int,
+    val name: String,
+    val latitude: Double,
+    val longitude: Double,
+    val purok: String,
+    val updatedAt: String
+)
+
 
 

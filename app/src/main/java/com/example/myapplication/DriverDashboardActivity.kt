@@ -13,7 +13,11 @@ import androidx.core.view.WindowInsetsCompat
 import com.example.myapplication.fragments.MapboxFragment
 import com.example.myapplication.network.LocationUpdateService
 import com.example.myapplication.utils.SessionManager
+import com.example.myapplication.utils.GpsStatusMonitor
 import com.google.android.material.bottomnavigation.BottomNavigationView
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.app.ActivityCompat
 
 class DriverDashboardActivity : AppCompatActivity() {
 
@@ -34,8 +38,18 @@ class DriverDashboardActivity : AppCompatActivity() {
     
     private var mapFragment: MapboxFragment? = null
 
+    private var activeDialog: AlertDialog? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        
+        // Continuous GPS Monitoring
+        lifecycle.addObserver(GpsStatusMonitor(this) { isEnabled ->
+            if (!isEnabled) {
+                mapFragment?.clearMap()
+            }
+        })
+
         enableEdgeToEdge()
         setContentView(R.layout.activity_driver_dashboard)
 
@@ -52,6 +66,7 @@ class DriverDashboardActivity : AppCompatActivity() {
         setupSettingsTab()
         setupSettingsClickListeners()
         setupMap(isFullMode = false)
+        checkLocationPermissions()
         
         // Initial setup for Dashboard
         val user = sessionManager.getUser()
@@ -127,12 +142,15 @@ class DriverDashboardActivity : AppCompatActivity() {
     }
 
     private fun showSettingsModal(layoutResId: Int) {
+        if (isFinishing || isDestroyed) return
+        
         try {
             val dialogView = LayoutInflater.from(this).inflate(layoutResId, null)
             val alertDialog = AlertDialog.Builder(this)
                 .setView(dialogView)
                 .setCancelable(true)
                 .create()
+            activeDialog = alertDialog
 
             alertDialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
 
@@ -199,9 +217,11 @@ class DriverDashboardActivity : AppCompatActivity() {
 
     private fun setupStatusControls() {
         findViewById<android.view.View>(R.id.btn_start).setOnClickListener {
-            tvCurrentStatus.text = "ACTIVE"
-            tvCurrentStatus.setTextColor(android.graphics.Color.parseColor("#2E7D32"))
-            startService(Intent(this, LocationUpdateService::class.java))
+            checkLocationPermissions {
+                tvCurrentStatus.text = "ACTIVE"
+                tvCurrentStatus.setTextColor(android.graphics.Color.parseColor("#2E7D32"))
+                startService(Intent(this, LocationUpdateService::class.java))
+            }
         }
         findViewById<android.view.View>(R.id.btn_pause).setOnClickListener {
             tvCurrentStatus.text = "PAUSED"
@@ -215,12 +235,32 @@ class DriverDashboardActivity : AppCompatActivity() {
         }
     }
 
+    private fun checkLocationPermissions(onGranted: (() -> Unit)? = null) {
+        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 1001)
+        } else {
+            onGranted?.invoke()
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 1001 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            // Permission granted, if they clicked start it will need another click or we can auto-start
+        } else {
+            android.widget.Toast.makeText(this, "Location permission is required for tracking", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun showLogoutConfirmation() {
+        if (isFinishing || isDestroyed) return
+        
         val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_logout_confirmation, null)
         val alertDialog = AlertDialog.Builder(this)
             .setView(dialogView)
             .setCancelable(true)
             .create()
+        activeDialog = alertDialog
 
         alertDialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
 
@@ -238,5 +278,11 @@ class DriverDashboardActivity : AppCompatActivity() {
         }
 
         alertDialog.show()
+    }
+
+    override fun onDestroy() {
+        activeDialog?.dismiss()
+        activeDialog = null
+        super.onDestroy()
     }
 }

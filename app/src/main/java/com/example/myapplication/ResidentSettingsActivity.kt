@@ -19,6 +19,7 @@ import com.google.android.material.button.MaterialButton
 class ResidentSettingsActivity : AppCompatActivity() {
 
     private lateinit var sessionManager: SessionManager
+    private var activeDialog: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,17 +82,22 @@ class ResidentSettingsActivity : AppCompatActivity() {
     }
 
     private fun showModal(layoutResId: Int) {
+        if (isFinishing || isDestroyed) return
+
         val dialogView = LayoutInflater.from(this).inflate(layoutResId, null)
         val alertDialog = AlertDialog.Builder(this)
             .setView(dialogView)
             .setCancelable(true)
             .create()
+        activeDialog = alertDialog
 
         alertDialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
 
         dialogView.findViewById<android.view.View>(R.id.btn_close)?.setOnClickListener {
             alertDialog.dismiss()
         }
+        
+        // ... (rest of logic remains similar but inside the check)
 
         if (layoutResId == R.layout.dialog_change_password) {
             val etNewPassword = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.et_new_password)
@@ -159,11 +165,14 @@ class ResidentSettingsActivity : AppCompatActivity() {
     }
 
     private fun showActionConfirmation(title: String, message: String, onConfirm: () -> Unit) {
+        if (isFinishing || isDestroyed) return
+
         val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_generic_confirmation, null)
         val alertDialog = AlertDialog.Builder(this)
             .setView(dialogView)
             .setCancelable(true)
             .create()
+        activeDialog = alertDialog
 
         alertDialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
 
@@ -183,11 +192,14 @@ class ResidentSettingsActivity : AppCompatActivity() {
     }
 
     private fun showLogoutConfirmation() {
+        if (isFinishing || isDestroyed) return
+
         val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_logout_confirmation_resident, null)
         val alertDialog = AlertDialog.Builder(this)
             .setView(dialogView)
             .setCancelable(true)
             .create()
+        activeDialog = alertDialog
 
         alertDialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
 
@@ -204,6 +216,12 @@ class ResidentSettingsActivity : AppCompatActivity() {
         }
 
         alertDialog.show()
+    }
+
+    override fun onDestroy() {
+        activeDialog?.dismiss()
+        activeDialog = null
+        super.onDestroy()
     }
 
     private fun setupBottomNavigation() {

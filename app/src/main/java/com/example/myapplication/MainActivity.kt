@@ -18,6 +18,9 @@ import com.example.myapplication.utils.SessionManager
 import com.example.myapplication.utils.CustomNotification
 import android.view.View
 import android.os.Handler
+import android.location.LocationManager
+import android.provider.Settings
+import android.content.Context
 import retrofit2.Call
 import retrofit2.Callback
 import retrofit2.Response
@@ -76,6 +79,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun navigateToDashboard(role: String?) {
+        // GPS CHECK - DO NOT REMOVE
+        val locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        val isGpsEnabled = locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)
+
+        if (!isGpsEnabled) {
+            Toast.makeText(this, "Please enable Location/GPS to use the app features", Toast.LENGTH_LONG).show()
+            val intent = Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+            startActivity(intent)
+            return // STOP everything - DO NOT let the user proceed
+        }
+
         when (role?.lowercase()) {
             "admin" -> {
                 val intent = Intent(this@MainActivity, AdminDashboardActivity::class.java)

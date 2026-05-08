@@ -56,8 +56,8 @@ class FileComplaintActivity : AppCompatActivity() {
 
         val residentId = sessionManager.getUser()?.userId?.toString() ?: "0"
 
-        RetrofitClient.instance.fileComplaint(residentId, category, description)
-            .enqueue(object : Callback<ApiResponse> {
+            RetrofitClient.instance.fileComplaint(residentId, category, description)
+                .enqueue(object : Callback<ApiResponse> {
                 override fun onResponse(call: Call<ApiResponse>, response: Response<ApiResponse>) {
                     btnSubmit.isEnabled = true
                     btnSubmit.text = "Submit Complaint"

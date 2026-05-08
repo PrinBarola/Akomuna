@@ -19,6 +19,7 @@ import com.example.myapplication.models.LocationsResponse
 import com.example.myapplication.models.TruckLocation
 import com.example.myapplication.network.RetrofitClient
 import com.example.myapplication.utils.SessionManager
+import com.example.myapplication.utils.GpsStatusMonitor
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
@@ -29,15 +30,17 @@ import retrofit2.Response
 class TrackTrucksActivity : AppCompatActivity() {
     private lateinit var sessionManager: SessionManager
     private lateinit var truckListContainer: LinearLayout
-    private lateinit var truckSelectionContainer: LinearLayout
     private lateinit var routeProgress: LinearProgressIndicator
     private var mapFragment: MapboxFragment? = null
+    private var isGpsActive: Boolean = true
     private val handler = Handler(Looper.getMainLooper())
     private val updateInterval = 5000L // 5 seconds
 
     private val updateRunnable = object : Runnable {
         override fun run() {
-            fetchTruckLocations()
+            if (isGpsActive) {
+                fetchTruckLocations()
+            }
             handler.postDelayed(this, updateInterval)
         }
     }
@@ -45,6 +48,15 @@ class TrackTrucksActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         sessionManager = SessionManager(this)
+
+        // Continuous GPS Monitoring
+        lifecycle.addObserver(GpsStatusMonitor(this) { isEnabled ->
+            isGpsActive = isEnabled
+            if (!isEnabled) {
+                mapFragment?.clearMap()
+            }
+        })
+
         enableEdgeToEdge()
         setContentView(R.layout.activity_track_trucks)
 
@@ -55,8 +67,7 @@ class TrackTrucksActivity : AppCompatActivity() {
         }
 
         truckListContainer = findViewById(R.id.truck_list_container)
-        truckSelectionContainer = findViewById(R.id.truck_selection_container)
-        routeProgress = findViewById(R.id.legend_route_progress)
+        routeProgress = findViewById(R.id.route_progress)
 
         findViewById<ImageButton>(R.id.btn_back).setOnClickListener {
             finish()
@@ -83,6 +94,21 @@ class TrackTrucksActivity : AppCompatActivity() {
         handler.removeCallbacks(updateRunnable)
     }
 
+    override fun onStop() {
+        super.onStop()
+        mapFragment?.view?.findViewById<com.mapbox.maps.MapView>(R.id.mapView)?.onStop()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        mapFragment?.view?.findViewById<com.mapbox.maps.MapView>(R.id.mapView)?.onDestroy()
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        mapFragment?.view?.findViewById<com.mapbox.maps.MapView>(R.id.mapView)?.onLowMemory()
+    }
+
     private fun fetchTruckLocations() {
         RetrofitClient.instance.getLocations().enqueue(object : Callback<LocationsResponse> {
             override fun onResponse(call: Call<LocationsResponse>, response: Response<LocationsResponse>) {
@@ -101,47 +127,27 @@ class TrackTrucksActivity : AppCompatActivity() {
 
     private fun updateTruckList(trucks: List<TruckLocation>) {
         truckListContainer.removeAllViews()
-        truckSelectionContainer.removeAllViews()
         val inflater = LayoutInflater.from(this)
 
         trucks.forEach { truck ->
-            // 1. Populate Selection Cards
-            val selectionCard = inflater.inflate(R.layout.item_truck_selection_card, truckSelectionContainer, false)
-            selectionCard.findViewById<TextView>(R.id.tv_truck_id).text = truck.truckId
-            selectionCard.findViewById<TextView>(R.id.tv_location).text = "Purok 2" // Simplified
-
-            // Highlight first truck as selected (as in screenshot)
-            if (truck == trucks.firstOrNull()) {
-                selectionCard.findViewById<LinearLayout>(R.id.selection_background).setBackgroundResource(R.drawable.bg_selected_truck)
-                selectionCard.findViewById<TextView>(R.id.tv_truck_id).setTextColor(Color.WHITE)
-                selectionCard.findViewById<TextView>(R.id.tv_location).setTextColor(Color.parseColor("#E0FFFFFF"))
-                selectionCard.findViewById<com.google.android.material.card.MaterialCardView>(R.id.selection_card).strokeWidth = 0
-            }
-
-            selectionCard.setOnClickListener {
-                mapFragment?.updateTrucks(listOf(truck), autoCenterOnFirst = true)
-            }
-            truckSelectionContainer.addView(selectionCard)
-
-            // 2. Populate Detailed Cards (All Trucks)
             val card = inflater.inflate(R.layout.item_truck_card, truckListContainer, false)
             
             card.findViewById<TextView>(R.id.tv_truck_id).text = truck.truckId
             card.findViewById<TextView>(R.id.tv_plate_number).text = truck.plateNumber ?: "N/A"
-            card.findViewById<TextView>(R.id.tv_driver_name).text = "Driver: ${truck.driverName ?: "Unknown"}"
+            card.findViewById<TextView>(R.id.tv_driver_name).text = truck.driverName ?: "Unknown"
             card.findViewById<TextView>(R.id.tv_speed).text = "${truck.speed.toInt()} km/h"
-            card.findViewById<TextView>(R.id.tv_last_update).text = truck.updatedAt ?: "N/A"
+            card.findViewById<TextView>(R.id.tv_last_update).text = "🕒 Last Update: ${truck.updatedAt}"
             
             val statusBadge = card.findViewById<TextView>(R.id.tv_status_badge)
-            statusBadge.text = truck.status.lowercase()
+            statusBadge.text = truck.status.uppercase()
             
             when (truck.status.lowercase()) {
                 "active" -> {
-                    statusBadge.setTextColor(Color.parseColor("#2E7D32"))
+                    statusBadge.setTextColor(Color.parseColor("#4CAF50"))
                     statusBadge.background.setTint(Color.parseColor("#E8F5E9"))
                 }
                 "idle" -> {
-                    statusBadge.setTextColor(Color.parseColor("#A18805"))
+                    statusBadge.setTextColor(Color.parseColor("#F9A825"))
                     statusBadge.background.setTint(Color.parseColor("#FFF9C4"))
                 }
                 else -> { // offline
@@ -151,50 +157,14 @@ class TrackTrucksActivity : AppCompatActivity() {
             }
 
             // Estimate Purok based on coordinates (simplified for demo)
-            card.findViewById<TextView>(R.id.tv_location).text = "Purok 2"
+            card.findViewById<TextView>(R.id.tv_location).text = "Barangay Balintawak"
 
             card.setOnClickListener {
-                showTruckDetailsDialog(truck)
+                mapFragment?.updateTrucks(listOf(truck), autoCenterOnFirst = false)
             }
 
             truckListContainer.addView(card)
         }
-    }
-
-    private fun showTruckDetailsDialog(truck: TruckLocation) {
-        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_truck_details, null)
-        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this, R.style.TransparentBottomSheetDialogTheme)
-        dialog.setContentView(dialogView)
-
-        dialogView.findViewById<TextView>(R.id.dialog_truck_id).text = truck.truckId
-        dialogView.findViewById<TextView>(R.id.dialog_plate_number).text = truck.plateNumber ?: "N/A"
-        dialogView.findViewById<TextView>(R.id.dialog_location).text = "Purok 2"
-        dialogView.findViewById<TextView>(R.id.dialog_speed).text = "${truck.speed.toInt()} km/h"
-        dialogView.findViewById<TextView>(R.id.dialog_driver).text = truck.driverName ?: "Unknown"
-        dialogView.findViewById<TextView>(R.id.dialog_updated).text = truck.updatedAt ?: "N/A"
-        dialogView.findViewById<TextView>(R.id.dialog_status).text = truck.status.uppercase()
-        
-        val statusTv = dialogView.findViewById<TextView>(R.id.dialog_status)
-        when (truck.status.lowercase()) {
-            "active" -> statusTv.setTextColor(Color.parseColor("#4CAF50"))
-            "idle" -> statusTv.setTextColor(Color.parseColor("#A18805"))
-            else -> statusTv.setTextColor(Color.parseColor("#9E9E9E"))
-        }
-
-        dialogView.findViewById<View>(R.id.btn_close).setOnClickListener {
-            dialog.dismiss()
-        }
-
-        dialogView.findViewById<View>(R.id.btn_track_on_map).setOnClickListener {
-            mapFragment?.updateTrucks(listOf(truck), autoCenterOnFirst = true)
-            dialog.dismiss()
-            // Collapse bottom sheet if needed
-            val bottomSheet = findViewById<View>(R.id.bottom_panel)
-            val behavior = com.google.android.material.bottomsheet.BottomSheetBehavior.from(bottomSheet)
-            behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_COLLAPSED
-        }
-
-        dialog.show()
     }
 
     private fun setupBottomNavigation() {

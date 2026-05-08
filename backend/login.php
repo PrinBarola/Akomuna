@@ -29,21 +29,21 @@ if (!empty($data->username_or_email) && !empty($data->password)) {
             exit;
         }
 
-        // 2. Search sa 'residents' table (Resident) - Kasama na ang purok at address
-        $query = "SELECT resident_id as user_id, username, name, email, phone, purok, complete_address, 'resident' as role, password_hash FROM residents WHERE username = ? OR email = ?";
-        $stmt = $conn->prepare($query);
-        $stmt->execute([$username_or_email, $username_or_email]);
-        $resident = $stmt->fetch(PDO::FETCH_ASSOC);
+            // 2. Search sa 'residents' table (Resident) - Kasama na ang purok at address
+            $query = "SELECT resident_id as user_id, username, name, email, phone, purok, complete_address, 'resident' as role, password_hash FROM residents WHERE username = ? OR email = ?";
+            $stmt = $conn->prepare($query);
+            $stmt->execute([$username_or_email, $username_or_email]);
+            $resident = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        if ($resident && password_verify($data->password, $resident['password_hash'])) {
-            unset($resident['password_hash']);
-            echo json_encode([
-                "success" => true,
-                "message" => "Login successful",
-                "user" => $resident
-            ]);
-            exit;
-        }
+            if ($resident && password_verify($data->password, $resident['password_hash'])) {
+                unset($resident['password_hash']);
+                echo json_encode([
+                    "success" => true,
+                    "message" => "Login successful",
+                    "user" => $resident
+                ]);
+                exit;
+            }
 
         echo json_encode(["success" => false, "message" => "Invalid username/email or password"]);
 

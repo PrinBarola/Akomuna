@@ -1,5 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
+    // Idinagdag ang Google Services Plugin para gumana ang Firebase
+    id("com.google.gms.google-services")
 }
 
 android {
@@ -60,6 +62,24 @@ dependencies {
 
     // Siguraduhin na Mapbox 11.3.0+ ang gamit sa libs.versions.toml
     implementation(libs.mapbox.maps)
+
+    // ==============================================
+    // Mga Firebase dependencies
+    // ==============================================
+    // Firebase BoM — pamamahala ng bersyon ng lahat ng Firebase library
+    implementation(platform("com.google.firebase:firebase-bom:34.12.0"))
+
+    // Firebase Analytics — kasama bilang simula
+    implementation("com.google.firebase:firebase-analytics")
+
+    // ✅ IDINAGDAG ITO — Para sa Realtime Database (kinakailangan para sa pagsubaybay ng lokasyon)
+    implementation("com.google.firebase:firebase-database")
+
+    // Iba pang posibleng gamitin:
+    // implementation("com.google.firebase:firebase-auth")       -> Para sa pag-login
+    // implementation("com.google.firebase:firebase-firestore")  -> Para sa database
+    // implementation("com.google.firebase:firebase-storage")   -> Para sa pag-imbak ng files
+    // ==============================================
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
